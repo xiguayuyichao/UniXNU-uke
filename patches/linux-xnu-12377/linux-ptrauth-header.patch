@@ -1,0 +1,12 @@
+diff --git a/EXTERNAL_HEADERS/ptrauth.h b/EXTERNAL_HEADERS/ptrauth.h
+--- a/EXTERNAL_HEADERS/ptrauth.h
++++ b/EXTERNAL_HEADERS/ptrauth.h
+@@ -359,7 +359,7 @@
+ #define ptrauth_auth_function(__value, __old_key, __old_data) ({ (void)__old_key; (void)__old_data; __value; })
+ #define ptrauth_nop_cast(__type, __value) ((__type)__value)
+ #define ptrauth_auth_data(__value, __old_key, __old_data) ({ (void)__old_key; (void)__old_data; __value; })
+-#define ptrauth_string_discriminator(__string) ({ (void)__string; (int)0; })
++#define ptrauth_string_discriminator(__string) ((int)0)
+ #define ptrauth_sign_generic_data(__value, __data) ({ (void)__value; (void)__data; (ptrauth_generic_signature_t)0; })
+ 
+ #define __ptrauth_function_pointer
