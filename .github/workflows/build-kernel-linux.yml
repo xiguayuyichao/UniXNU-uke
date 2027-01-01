@@ -336,6 +336,30 @@ jobs:
             fi
           done
 
+          # The bootstrap prefix's `ld` is Apple ld64 for target kernel links.
+          # Host tools are Linux ELF programs, so their wrapper must use GNU ld.
+          # xcrun also hardcodes macOS /usr/sbin paths for bison/flex/m4/clang;
+          # GitHub's Ubuntu runners install those in /usr/bin.
+          python3 - "$PREFIX/bin/host-clang" "$PREFIX/bin/host-clang++" "$PREFIX/bin/xcrun" <<'PY'
+          import pathlib, sys
+          for name in sys.argv[1:3]:
+              p = pathlib.Path(name)
+              if not p.is_file():
+                  raise SystemExit(f"missing host compiler shim: {name}")
+              s = p.read_text()
+              old = 'exec "${XNU_LINUX_CLANG:-$cxx}" "${args[@]}"'
+              new = 'exec "${XNU_LINUX_CLANG:-$cxx}" -fuse-ld=/usr/bin/ld "${args[@]}"'
+              if old in s:
+                  p.write_text(s.replace(old, new))
+              elif '-fuse-ld=/usr/bin/ld' not in s:
+                  raise SystemExit(f"unexpected host compiler shim: {name}")
+          xcrun = pathlib.Path(sys.argv[3])
+          if not xcrun.is_file():
+              raise SystemExit(f"missing xcrun shim: {xcrun}")
+          xcrun.write_text(xcrun.read_text().replace('/usr/sbin/', '/usr/bin/'))
+          print('Patched host toolchain shims for Ubuntu paths and GNU ld')
+          PY
+
           # Stage firehose/atm private headers & libcc_kext stub into fakeroot
           mkdir -p "$FAKEROOT/usr/local/include/firehose" "$FAKEROOT/usr/local/include/atm" "$FAKEROOT/usr/local/lib/kernel"
           for h in chunk_private.h tracepoint_private.h firehose_types_private.h; do
@@ -465,4 +489,3 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
-
