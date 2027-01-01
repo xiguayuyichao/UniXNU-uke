@@ -605,7 +605,7 @@ for stem, extra in [('CpuFreqProbe', ('-I', str(ROOT / 'kits/Sm7675Platform/remo
                     ('UkeFastRpc', ('-Oz',)),
                     ('UkeFastRpcDma', ('-Oz', '-I', str(ROOT / 'kits/ArmSmmu4K'))),
                     ('BatteryProbe', ()),
-                    ('UkeAudioProbe', ('-Oz', '-I', str(board_dir))),
+                    ('UkeAudioProbe', ('-Oz', '-I', str(board_dir), '-I', str(ROOT / 'kits/Sm7675Platform/remoteproc'))),
                     ('WifiAth11k', ('-I', str(ROOT / 'drivers/Ath12kWifi/include'))),
                     # Keep the board control paths within 24A446's fixed executable mapping.
                     ('WifiProbe', ('-Oz', '-I', str(ROOT / 'kits/Sm7675Platform/remoteproc'), '-I', str(ROOT / 'kits/ArmSmmu4K'))),
@@ -690,7 +690,7 @@ run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
      board_dir / 'ShengAudioService.o', audio_svc_late])
 board_objects.append(audio_svc_late)
 # Keep the coalesced ADSP client code inside the 24A446 executable mapping.
-for stem in ('ShengGpr', 'ShengAudioReach', 'ShengBattmgr'):
+for stem in ('ShengGpr', 'ShengAudioReach', 'ShengBattmgr', 'ShengChargeAuth'):
     compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'), extra=('-Oz',))
     board_objects.append(board_dir / (stem + '.o'))
 compile_c(KITS / 'ShengQrtr.c', board_dir / 'ShengQrtr.o', extra=('-Oz',))
@@ -1018,7 +1018,7 @@ sources += [KITS / 'WifiScanResult.h', KITS / 'BootResetCore.h', ROOT / 'scripts
 sources += [KITS / name for name in (
     'AdspProbe.cpp', 'ShengAdsp.h', 'ShengGpr.c', 'ShengGpr.h',
     'ShengAudioReach.c', 'ShengAudioReach.h', 'ShengAudioAbi.h', 'ShengAudioService.cpp', 'UkeAudioProbe.cpp',
-    'ShengBattmgr.c', 'ShengBattmgr.h', 'ShengBattery.cpp', 'BatteryProbe.cpp', 'ShengQrtr.c',
+    'ShengBattmgr.c', 'ShengBattmgr.h', 'ShengChargeAuth.c', 'ShengChargeAuth.h', 'ShengBattery.cpp', 'BatteryProbe.cpp', 'ShengQrtr.c',
     'UkeMotionHid.h', 'UkeSsc.c', 'UkeSsc.h', 'UkeSscProtocol.c', 'UkeSscProtocol.h',
     'UkeSscBoot.cpp', 'UkeSscOemAssets.c', 'UkeSscOemAssets.h',
     'UkeSscPersistBoot.cpp', 'UkeSscPersist.c', 'UkeSscPersist.h',
