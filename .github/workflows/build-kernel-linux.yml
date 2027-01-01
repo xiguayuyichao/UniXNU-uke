@@ -369,8 +369,9 @@ jobs:
               # sched_clutch.c intentionally rejects that configuration.
               s = s.replace('arm64e-apple-ios17.0', 'arm64e-apple-ios27.0')
               s = s.replace('arm64-apple-ios17.0', 'arm64-apple-ios27.0')
-              exec_old = 'exec "${XNU_LINUX_CLANG:-clang}" "${target[@]}" "${args[@]}" "${WNO[@]}"'
-              exec_new = ('exec "${XNU_LINUX_CLANG:-clang}" "${target[@]}" '
+              cxx = 'clang++' if name.endswith('++') else 'clang'
+              exec_old = f'exec "${{XNU_LINUX_CLANG:-{cxx}}}" "${{target[@]}}" "${{args[@]}}" "${{WNO[@]}}"'
+              exec_new = (f'exec "${{XNU_LINUX_CLANG:-{cxx}}}" "${{target[@]}}" '
                           '-mcpu=apple-a14 -mbranch-protection=bti '
                           '-fptrauth-function-pointer-type-discrimination '
                           '-Xclang -fptrauth-block-descriptor-pointers '
@@ -380,7 +381,7 @@ jobs:
               if exec_old in s:
                   s = s.replace(exec_old, exec_new, 1)
               elif exec_new not in s:
-                  raise SystemExit(f"unexpected target compiler exec line: {name}")
+                  raise SystemExit(f"unexpected target compiler exec line: {name}: {exec_old}")
               p.write_text(s)
           xcrun = pathlib.Path(sys.argv[5])
           if not xcrun.is_file():
