@@ -328,7 +328,7 @@ jobs:
 
           # Apply 6 Linux XNU compatibility patches
           XNU_WORK="$TREE/.cache/xnu-work"
-          for p in linux-host-tools.patch portable-kalloc-type-builtins.patch linux-ptrauth-compat.patch linux-link-shims.patch llvm-clang-arm64-crypto-asm.patch linux-iokit-vtable-compare.patch; do
+          for p in linux-host-tools.patch portable-kalloc-type-builtins.patch linux-ptrauth-compat.patch linux-ptrauth-header.patch linux-link-shims.patch llvm-clang-arm64-crypto-asm.patch linux-iokit-vtable-compare.patch; do
             pf="$PWD/UniXNU-uke/patches/linux-xnu-12377/$p"
             if ! git -C "$XNU_WORK" apply --reverse --check "$pf" >/dev/null 2>&1; then
               git -C "$XNU_WORK" apply "$pf"
