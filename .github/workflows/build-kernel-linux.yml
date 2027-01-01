@@ -361,9 +361,27 @@ jobs:
               old = '        -arch) arch="$2"; shift 2;;'
               new = old + '\n        -mno-implicit-sme) shift;;'
               if old in s and '-mno-implicit-sme)' not in s:
-                  p.write_text(s.replace(old, new, 1))
+                  s = s.replace(old, new, 1)
               elif '-mno-implicit-sme)' not in s:
                   raise SystemExit(f"unexpected target compiler shim: {name}")
+              # Match Apple clang's arm64e predefines and default target. Without
+              # __ARM_ARCH_8_2__, xnu-12377 selects OS_ATOMIC_USE_LLSC and
+              # sched_clutch.c intentionally rejects that configuration.
+              s = s.replace('arm64e-apple-ios17.0', 'arm64e-apple-ios27.0')
+              s = s.replace('arm64-apple-ios17.0', 'arm64-apple-ios27.0')
+              exec_old = 'exec "${XNU_LINUX_CLANG:-clang}" "${target[@]}" "${args[@]}" "${WNO[@]}"'
+              exec_new = ('exec "${XNU_LINUX_CLANG:-clang}" "${target[@]}" '
+                          '-mcpu=apple-a14 -mbranch-protection=bti '
+                          '-fptrauth-function-pointer-type-discrimination '
+                          '-Xclang -fptrauth-block-descriptor-pointers '
+                          '-D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 '
+                          '-D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1 '
+                          '"${args[@]}" "${WNO[@]}"')
+              if exec_old in s:
+                  s = s.replace(exec_old, exec_new, 1)
+              elif exec_new not in s:
+                  raise SystemExit(f"unexpected target compiler exec line: {name}")
+              p.write_text(s)
           xcrun = pathlib.Path(sys.argv[5])
           if not xcrun.is_file():
               raise SystemExit(f"missing xcrun shim: {xcrun}")
