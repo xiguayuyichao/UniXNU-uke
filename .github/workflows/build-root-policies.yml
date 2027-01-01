@@ -1,0 +1,117 @@
+name: build-root-policies
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  policies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the iPadOS device repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: merge/macos27-ipados
+          path: UniXNU-uke
+
+      - name: Check out the UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU
+          ref: main
+          path: UniXNU
+
+      - name: Check out the VerifiedRoot kit
+        run: git -C UniXNU submodule update --init --recursive kits/VerifiedRoot
+
+      - name: Install policy builder dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev
+          mkdir -p "$RUNNER_TEMP/ipsw-bin"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/ipsw.tar.gz" \
+            https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_linux_x86_64.tar.gz
+          tar -xzf "$RUNNER_TEMP/ipsw.tar.gz" -C "$RUNNER_TEMP/ipsw-bin"
+          IPSW_BIN="$(find "$RUNNER_TEMP/ipsw-bin" -type f -name ipsw -print -quit)"
+          test -n "$IPSW_BIN"
+          chmod +x "$IPSW_BIN"
+          "$IPSW_BIN" version
+          echo "IPSW_BIN=$IPSW_BIN" >> "$GITHUB_ENV"
+
+      - name: Extract the OS and SystemOS members from the IPSW
+        run: |
+          set -euo pipefail
+          cd UniXNU
+          ./unixnu ipsw info -D ../UniXNU-uke > "$RUNNER_TEMP/ipsw-info.txt"
+          OS_REL="$(awk '$2 == "OS" {print $3}' "$RUNNER_TEMP/ipsw-info.txt")"
+          SYS_REL="$(awk '$2 == "Cryptex1,SystemOS" {print $3}' "$RUNNER_TEMP/ipsw-info.txt")"
+          test -n "$OS_REL"
+          test -n "$SYS_REL"
+          echo "OS member: $OS_REL"
+          echo "SystemOS member: $SYS_REL"
+          ./unixnu ipsw fetch OS 'Cryptex1,SystemOS' -D ../UniXNU-uke
+          OS_IMG="$(find "$PWD/out/ipsw" -type f -name "$(basename "$OS_REL")" -print -quit)"
+          SYS_IMG="$(find "$PWD/out/ipsw" -type f -name "$(basename "$SYS_REL")" -print -quit)"
+          test -n "$OS_IMG"
+          test -n "$SYS_IMG"
+          echo "OS_IMG=$OS_IMG" >> "$GITHUB_ENV"
+          echo "SYS_IMG=$SYS_IMG" >> "$GITHUB_ENV"
+          df -h .
+
+      - name: Sign and verify both root policies
+        run: |
+          set -euo pipefail
+          cd UniXNU-uke
+          HOST="$RUNNER_TEMP/policy-host"
+          PROFILE="$GITHUB_WORKSPACE/UniXNU/profiles/os/ipados-27.0.1-24A446/profile.toml"
+          VERIFIED_ROOT="$GITHUB_WORKSPACE/UniXNU/kits/VerifiedRoot"
+          CORE="$GITHUB_WORKSPACE/UniXNU"
+          for pair in "OS:$OS_IMG" "SystemOS:$SYS_IMG"; do
+            component="${pair%%:*}"
+            image="${pair#*:}"
+            echo "== building $component policy from $image"
+            python3 scripts/make-root-policy-27.py \
+              --component "$component" \
+              --image "$image" \
+              --profile "$PROFILE" \
+              --verified-root "$VERIFIED_ROOT" \
+              --output "scripts/policies/ipados-27.0.1-24A446/$component" \
+              --host "$HOST" \
+              --core "$CORE" \
+              --ipsw-tool "$IPSW_BIN"
+            echo "== removing large intermediate $component image"
+            rm -f "$image" "${image%.aea}"
+          done
+          POLICY_DIR=scripts/policies/ipados-27.0.1-24A446
+          cmp "$POLICY_DIR/OS/trusted-key.bin" "$POLICY_DIR/SystemOS/trusted-key.bin"
+          for component in OS SystemOS; do
+            for file in manifest.bin trusted-key.bin verification.json; do
+              test -s "$POLICY_DIR/$component/$file"
+            done
+          done
+          tar -czf "$RUNNER_TEMP/root-policies-24A446.tar.gz" "$POLICY_DIR"
+
+      - name: Upload signed root policies
+        uses: actions/upload-artifact@v4
+        with:
+          name: root-policies-24A446
+          path: ${{ runner.temp }}/root-policies-24A446.tar.gz
+          if-no-files-found: error
+
+      - name: Commit signed root policies to the fork branch
+        run: |
+          set -euo pipefail
+          cd UniXNU-uke
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/policies/ipados-27.0.1-24A446
+          if git diff --cached --quiet; then
+            echo "root policies already committed"
+          else
+            git commit -m "Add signed OS and SystemOS root policies for iPadOS 27.0.1"
+            git push origin HEAD:merge/macos27-ipados
+          fi
