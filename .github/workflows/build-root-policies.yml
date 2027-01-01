@@ -28,6 +28,11 @@ jobs:
       - name: Check out the VerifiedRoot kit
         run: git -C UniXNU submodule update --init --recursive kits/VerifiedRoot
 
+      - name: Resolve the UniXNU board inputs
+        run: |
+          cd UniXNU
+          ./unixnu fetch -D ../UniXNU-uke
+
       - name: Install policy builder dependencies
         run: |
           sudo apt-get update
