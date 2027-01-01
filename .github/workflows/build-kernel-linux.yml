@@ -370,8 +370,10 @@ jobs:
               s = s.replace('arm64e-apple-ios17.0', 'arm64e-apple-ios27.0')
               s = s.replace('arm64-apple-ios17.0', 'arm64-apple-ios27.0')
               cxx = 'clang++' if name.endswith('++') else 'clang'
-              exec_old = f'exec "${{XNU_LINUX_CLANG:-{cxx}}}" "${{target[@]}}" "${{args[@]}}" "${{WNO[@]}}"'
-              exec_new = (f'exec "${{XNU_LINUX_CLANG:-{cxx}}}" "${{target[@]}}" '
+              exec_old = ('exec "$' + '{XNU_LINUX_CLANG:-' + cxx + '}" '
+                          '"${target[@]}" "${args[@]}" "${WNO[@]}"')
+              exec_new = ('exec "$' + '{XNU_LINUX_CLANG:-' + cxx + '}" '
+                          '"${target[@]}" '
                           '-mcpu=apple-a14 -mbranch-protection=bti '
                           '-fptrauth-function-pointer-type-discrimination '
                           '-Xclang -fptrauth-block-descriptor-pointers '
