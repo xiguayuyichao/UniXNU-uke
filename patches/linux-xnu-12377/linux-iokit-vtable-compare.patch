@@ -1,61 +1,33 @@
-From: TongHuaQWQ <tonghuaqwq@users.noreply.github.com>
-Subject: [PATCH] iokit: compare PAC-stripped vtable slots when __builtin_load_member_function_pointer is absent
-
-Upstream Linux clang (e.g. clang-23) does not implement Apple's
-__builtin_load_member_function_pointer intrinsic. Under arm64e PAC,
-OSMemberFunctionCast falls back to OSMetaClassBase::_ptmf2ptf(self, func),
-which ignores `self` and returns the same virtual thunk for both objects.
-With LTO enabled, clang constant-folds all three IOKit override checks to
-false:
-
-1. IOWorkLoop::eventSourcePerformsWork (IOEventSource::checkForWork, slot 0x140):
-   event sources without explicit kActive are placed on passiveEventChain and
-   never run checkForWork().
-2. IOService::PMinit (IOService::powerChangeDone, slot 0x878):
-   fPCDFunctionOverride stays false.
-3. IOService::handleRegisterPowerDriver (IOService::powerStateDidChangeTo 0x840
-   and powerStateWillChangeTo 0x838):
-   drivers such as IOMobileFramebufferLegacy never receive power-state
-   notifications, stalling WindowServer at the boot progress bar.
-
-Under `#if defined(HAS_APPLE_PAC) && !__has_builtin(__builtin_load_member_function_pointer)`,
-compare the PAC-stripped vtable slots directly. Apple Xcode clang (which
-provides `__builtin_load_member_function_pointer`) and non-PAC builds are
-completely unaffected.
-
-Hardware-verified on Xiaomi Pad 7 (SM7675) booting macOS 27.3 (26C5035r,
-xnu-12377.121.6) built 100% locally on Linux to full graphical desktop.
-
 diff --git a/iokit/Kernel/IOServicePM.cpp b/iokit/Kernel/IOServicePM.cpp
+index 8d662a6..b8a85fd 100644
 --- a/iokit/Kernel/IOServicePM.cpp
 +++ b/iokit/Kernel/IOServicePM.cpp
-@@ -507,12 +507,23 @@ IOService::PMinit( void )
- 		assert(fDriverCallEntry);
- 
- 		// Check for powerChangeDone override.
+@@ -559,12 +559,24 @@ IOService::PMinit( void )
+ 		// The root domain always supplies powerChangeDone, which enters
+ 		// platform sleep. On arm64e the virtual member casts can return the
+ 		// same dispatch thunk even when the two implementations differ.
 +#if defined(HAS_APPLE_PAC) && !__has_builtin(__builtin_load_member_function_pointer)
 +		{
 +			void *const *vt1 = (void *const *)ptrauth_strip(*(void *const *)getResourceService(), ptrauth_key_cxx_vtable_pointer);
 +			void *const *vt2 = (void *const *)ptrauth_strip(*(void *const *)this, ptrauth_key_cxx_vtable_pointer);
-+			if (ptrauth_strip(vt1[0x878 / sizeof(void *)], ptrauth_key_function_pointer) !=
++			if (IS_ROOT_DOMAIN ||
++			    ptrauth_strip(vt1[0x878 / sizeof(void *)], ptrauth_key_function_pointer) !=
 +			    ptrauth_strip(vt2[0x878 / sizeof(void *)], ptrauth_key_function_pointer)) {
 +				fPCDFunctionOverride = true;
 +			}
 +		}
 +#else
- 		if (OSMemberFunctionCast(void (*)(void),
+ 		if (IS_ROOT_DOMAIN || (OSMemberFunctionCast(void (*)(void),
  		    getResourceService(), &IOService::powerChangeDone) !=
  		    OSMemberFunctionCast(void (*)(void),
- 		    this, &IOService::powerChangeDone)) {
+ 		    this, &IOService::powerChangeDone))) {
  			fPCDFunctionOverride = true;
  		}
 +#endif
  
  #if PM_VARS_SUPPORT
  		IOPMprot * prot = new IOPMprot;
-@@ -1364,17 +1375,31 @@ IOService::handleRegisterPowerDriver( IOPMRequest * request )
- 
- 		root = getPlatform()->getProvider();
+@@ -1430,6 +1442,19 @@ IOService::handleRegisterPowerDriver( IOPMRequest * request )
  		assert(root);
  		const bool xhciSelfInterest = this == powerDriver &&
  		    uke_xhci_needs_self_power_interest(this);
@@ -75,9 +47,7 @@ diff --git a/iokit/Kernel/IOServicePM.cpp b/iokit/Kernel/IOServicePM.cpp
  		if (xhciSelfInterest || !root ||
  		    ((OSMemberFunctionCast(void (*)(void),
  		    root, &IOService::powerStateDidChangeTo)) !=
- 		    ((OSMemberFunctionCast(void (*)(void),
- 		    this, &IOService::powerStateDidChangeTo)))) ||
- 		    ((OSMemberFunctionCast(void (*)(void),
+@@ -1439,6 +1464,7 @@ IOService::handleRegisterPowerDriver( IOPMRequest * request )
  		    root, &IOService::powerStateWillChangeTo)) !=
  		    ((OSMemberFunctionCast(void (*)(void),
  		    this, &IOService::powerStateWillChangeTo))))) {
@@ -86,10 +56,10 @@ diff --git a/iokit/Kernel/IOServicePM.cpp b/iokit/Kernel/IOServicePM.cpp
  				PM_LOCK();
  				fInterestedDrivers->appendNewInformee(powerDriver);
 diff --git a/iokit/Kernel/IOWorkLoop.cpp b/iokit/Kernel/IOWorkLoop.cpp
+index bbc461e..6d11274 100644
 --- a/iokit/Kernel/IOWorkLoop.cpp
 +++ b/iokit/Kernel/IOWorkLoop.cpp
-@@ -735,12 +735,23 @@ IOWorkLoop::eventSourcePerformsWork(IOEventSource *inEventSource)
- 	    inEventSource->metaCast("AppleUSBRequestCompleter")) {
+@@ -738,11 +738,22 @@ IOWorkLoop::eventSourcePerformsWork(IOEventSource *inEventSource)
  		result = true;
  #endif
  	} else if (controlG) {
